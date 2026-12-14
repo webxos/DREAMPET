@@ -1,4 +1,4 @@
-# DREAM PET v4.3.0 - UNDER DEVELOPMENT AND TESTING
+# DREAM PET v5.0.1 - UNDER DEVELOPMENT AND TESTING
 ```
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
@@ -24,15 +24,86 @@ Dream Pet is an advanced, terminal-based virtual pet simulator and autonomous ag
 
 ---
 
-## Features
+## UPDATES:
 
-*   **Locked Menu TUI**: A fluid, non-flickering terminal interface featuring a locked ASCII logo and real-time pet visualizer.
-*   **NLP Tool Calling**: Chat with your pet naturally using `/chat`. The pet can understand requests and autonomously execute tools (like checking the time, saving notes, or fetching the weather) via LLM function calling.
-*   **Pet Lifecycle**: Watch your pet grow from an Egg to a Mythic entity through 8 distinct evolution stages, represented by unique ASCII art.
-*   **Knowledge Pipeline**: Drop text and PDF files into the `DATASET` folder. The pet will autonomously process them, extract keywords, generate summaries, and use them for Retrieval-Augmented Generation (RAG) in its dreams.
-*   **Reflection & Dreams**: The pet continuously generates contextual thoughts and poetic dream entries based on its current stats, mood, and acquired knowledge.
-*   **Sandbox Environment**: The pet operates within a secure sandbox directory, capable of reading, writing, and managing its own notes and files.
-*   **Multi-Provider LLM Support**: Compatible with Ollama (default), OpenAI, and Anthropic.
+# DREAM PET — Update Log
+
+## v5.0.1 "Alien Edition" (from v4.3.0)
+
+This is a full audit-hardening release: all 87 line-proximity audit findings (L1–L87) and 30 issue-graph items (I01–I30) from v4.3.0 were resolved, plus five feature upgrades.
+
+---
+
+## New Features
+
+**Alien evolution line** — The old 8-stage lineage (EGG → BABY → CHILD → TEEN → ADULT → ELDER → CYBER → MYTHIC) is replaced by an alien one: `EGG_ALIEN → HATCHLING → SCOUT → ENVOY → PILOT → COMMANDER → SAUCER → MOTHERSHIP` (+ `GHOST` on death). Each stage has fixed 8-line / ≤40-column ASCII art with a 2-frame blink animation. Legacy saves are migrated automatically.
+
+**Apollo-style job board** — Autonomy is now a state machine (`IDLE/EAT/REST/PLAY/LEARN/EXPLORE/REPORT/GIFT`) with guards, cooldowns, and `[JOB] X->Y` logging. New `/jobs` command inspects the board.
+
+**Wire3D saucer engine** — Dependency-free rotating wireframe renderer. `SAUCER_MESH` and `ALIEN_MESH` are rendered into the pet art box for PILOT, SAUCER, and MOTHERSHIP stages. Monochrome, no external dependencies.
+
+**Stage-gated tools & flavor** — Per-stage flavor text is injected into chat/dream/thought prompts. `summon_saucer` tool unlocks at PILOT.
+
+**"No flicker" TUI** — Diff-based `Box` writer (zero terminal writes on idle ticks), log signature caching, and consecutive-duplicate collapse.
+
+---
+
+## New Commands
+
+`/jobs` (inspect job board) · `/thought` (force a thought) · `/note <title> <content>` (split on first whitespace) · `/yes <id>` / `/no <id>` (resolve confirmations) · `/tools v` (descriptions + parameter schemas)
+
+---
+
+## Reliability & Safety Fixes
+
+**Persistence** — All JSON state writes go through atomic temp-file + `os.replace()`. Schema gating now uses `PRAGMA user_version`. File snapshots (meta/state/md) are batched every 12 ticks instead of every save. Markdown writes are debounced (30s default, forceable via `/md` or shutdown).
+
+**Tool calling** — Tool schemas are canonicalized and wrapped exactly once per provider, eliminating a double-wrap bug and an Anthropic `KeyError`. Tool results are fed back to the model for a final natural-language answer (up to 3 rounds), and all returned tool calls are iterated. Pending confirmations are only cleared after successful execution, so failed calls can be retried. Confirmation policy is now per-danger-class.
+
+**LLM providers** — SDK clients are cached and recreated only on credential change. The Ollama tools-path fallback logs explicitly before retrying without tools. A stdlib `urllib` fallback speaks to the Ollama REST API when the package is absent.
+
+**Knowledge pipeline** — Knowledge index writes are serialized and atomic. Dataset queue walks recursively. Dream index is pruned (max 300 dreams, 40 ids per word). PDF extraction guards `None` returns.
+
+**Security** — Sandbox path escape fixed via `Path.is_relative_to`. Pet names are sanitized everywhere they become paths. Optional sandbox extension whitelist via `DREAMPET_SANDBOX_EXTS`. `rename()` and `apply_import()` move storage cross-device safely and roll back the DB name on failure. Import validates shapes and caps dreams/evolution events.
+
+**Lifecycle** — Reminders actually fire (scheduler thread polls every 5s, rings the bell, logs, marks fired). Signal handlers stop loops and trigger graceful save. `fetch_weather` renamed to `simulate_weather` and clearly marked SIMULATED. `reset()` clears files first, then rebuilds state. Clipboard tools return explicit error dicts.
+
+---
+
+## Behavior Changes
+
+- **`/chat`** runs a multi-round tool-result loop — results are fed back to the model for a natural-language answer, not returned raw.
+- **`/provider` / `/model`** now persist via `save_state`. Env precedence is documented in `/help` and the CONFIG block.
+- **`/export`** output is validated on import; schema-version mismatches log a warning.
+- **`/data process`** forces an immediate UI refresh; a stuck file can no longer busy-spin the loop.
+- **`/reset`** keeps sandbox dirs (created on demand).
+- **Timing** — `DREAM_INTERVAL`, `AUTONOMY_INTERVAL`, and `REFLECT_INTERVAL` are clamped to ≥ `TICK_INTERVAL`.
+- **Startup** validates the configured provider/model and logs non-fatal warnings (3s Ollama probe).
+- **Optional file logger** via `DREAMPET_LOG_FILE`.
+- **`--selftest`** runs the internal test suite (exit 0/1).
+
+---
+
+## New Environment Variables
+
+| Variable | Purpose |
+|---|---|
+| `DREAMPET_MAX_DB_LOGS` | Log table prune cap (default 500) |
+| `DREAMPET_MAX_RAG_DREAMS` | RAG result count |
+| `DREAMPET_RAG_MIN_SCORE` | Minimum RAG relevance score |
+| `DREAMPET_MAX_INDEX_DREAMS` | Dream index prune threshold |
+| `DREAMPET_MAX_FILE_SIZE` | Dataset file size cap |
+| `DREAMPET_MD_DEBOUNCE` | Markdown write debounce (seconds) |
+| `DREAMPET_OLLAMA_TIMEOUT` | Ollama call timeout |
+| `DREAMPET_SANDBOX_EXTS` | Allowed sandbox extensions |
+| `DREAMPET_UNSAFE_AUTOCONFIRM` | Disable all tool confirmations (opt-in) |
+| `DREAMPET_LOG_FILE` | Optional file logger path |
+
+---
+
+## Unchanged
+
+Palette (`SHELL_FG/BORDER_FG/BUTTON_FG/HDR_FG`), module layout (CONFIG → ASCII → UI → DB → REPO → PIPELINE → LLM → TOOLS → AGENT → LOOPS → TUI → COMMANDS → main), default model `qwen2.5:0.5b`, and the TUI layout (locked logo + pet visualizer at top). Fully functional offline — chat/dreams/thoughts fall back to local generators when no LLM is reachable.
 
 ---
 
